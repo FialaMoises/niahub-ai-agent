@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Perfis de revisão contêm material interno do workspace (TJMT) — não versionar.
+# Mantenha-os apenas localmente; veja profiles/README.md.
+profiles/*
+!profiles/README.md
