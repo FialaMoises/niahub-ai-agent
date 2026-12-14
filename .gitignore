@@ -8,3 +8,6 @@ venv/
 # Mantenha-os apenas localmente; veja profiles/README.md.
 profiles/*
 !profiles/README.md
+
+# Relatórios gerados pelas revisões
+reports/

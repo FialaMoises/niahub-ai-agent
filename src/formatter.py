@@ -29,26 +29,45 @@ def _format_issues(issues) -> str:
     lines = []
     for issue in shown:
         location = issue.file + (f":{issue.line}" if issue.line else "")
-        lines.append(f"• `{location}` — {issue.description}")
+        line = f"• `{location}` — {issue.description}"
+        if issue.suggestion:
+            line += f"\n　↳ 💡 {issue.suggestion}"
+        lines.append(line)
     if len(issues) > len(shown):
         lines.append(f"… e mais {len(issues) - len(shown)} issue(s).")
     return _clip("\n".join(lines), MAX_FIELD)
 
 
-def build_review_embed(pr: PrDiff, result: ReviewResult) -> discord.Embed:
-    if result.approvable:
+def build_review_embed(
+    pr: PrDiff, result: ReviewResult, cached: bool = False
+) -> discord.Embed:
+    if result.verdict == "approve":
         title = f"✅ PR #{pr.ref.pr_id} — sem bloqueios"
         color = COLOR_APPROVE
+    elif result.verdict == "approve_with_notes":
+        title = f"🟡 PR #{pr.ref.pr_id} — aprovável com ressalvas"
+        color = COLOR_WARN
     else:
         title = f"🔎 PR #{pr.ref.pr_id} — precisa de ajustes"
         color = COLOR_CHANGES
 
+    scope = (
+        f"{len(pr.files)} arquivo(s) alterado(s) desde a última revisão"
+        if result.incremental
+        else f"{len(pr.files)} arquivo(s) no diff"
+    )
+    status_line = (
+        f"\n🔁 Re-revisão: ✅ {result.resolved_count} resolvida(s) · "
+        f"⏳ {result.pending_count} pendente(s) · 🆕 {result.new_count} nova(s)\n"
+        if result.incremental
+        else "\n"
+    )
     embed = discord.Embed(
         title=_clip(title, 256),
         url=pr.url,
         description=_clip(
             f"**{pr.title}**\n{pr.source_branch} → {pr.target_branch} · "
-            f"{len(pr.files)} arquivo(s) no diff\n\n{result.summary}",
+            f"{scope}\n{status_line}\n{result.summary}",
             4096,
         ),
         color=color,
@@ -68,22 +87,32 @@ def build_review_embed(pr: PrDiff, result: ReviewResult) -> discord.Embed:
             name="Issues", value="Nenhum problema encontrado.", inline=False
         )
 
-    embed.set_footer(
-        text=f"Autor: {pr.author} · Pré-análise automática — não substitui a revisão humana."
-    )
+    footer = f"Autor: {pr.author} · Pré-análise automática — não substitui a revisão humana."
+    if result.cost_usd:
+        tokens_in = (
+            result.input_tokens + result.cache_write_tokens + result.cache_read_tokens
+        )
+        footer += (
+            f"\nCusto: US$ {result.cost_usd:.4f}"
+            f" · {tokens_in / 1000:.1f}k tokens entrada"
+            f" / {result.output_tokens / 1000:.1f}k saída"
+        )
+        if result.parts > 1:
+            footer += f" · {result.parts} partes"
+    if cached:
+        footer += " · Resultado recente reutilizado (sem novo custo)."
+    embed.set_footer(text=footer)
     return embed
 
 
-def build_oversize_embed(pr: PrDiff, max_files: int) -> discord.Embed:
+def build_progress_embed(pr: PrDiff, parts: int) -> discord.Embed:
     return discord.Embed(
-        title=f"⚠️ PR #{pr.ref.pr_id} grande demais para revisão confiável",
+        title=f"⏳ PR #{pr.ref.pr_id} é grande — revisando em {parts} partes",
         url=pr.url,
         description=(
-            f"**{pr.title}**\n"
-            f"{pr.total_changed_files} arquivo(s) alterado(s) — acima do limite "
-            f"configurado ({max_files} arquivos / tamanho máximo de diff).\n\n"
-            "Revisar um diff gigante de uma vez degrada a qualidade da análise. "
-            "Considere quebrar o PR em partes menores."
+            f"**{pr.title}**\n{len(pr.files)} arquivo(s) alterado(s). "
+            "A revisão completa pode levar alguns minutos; o resultado "
+            "consolidado sai aqui quando terminar."
         ),
         color=COLOR_WARN,
     )
